@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Market Intelligence Agent</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ── Design tokens ─────────────────────────────── */
+    :root {
+      --bg:           #0a0c10;
+      --surface:      #111318;
+      --surface-2:    #181c24;
+      --border:       #232830;
+      --border-light: #2e3440;
+      --text:         #e2e8f0;
+      --text-muted:   #64748b;
+      --text-dim:     #3a4252;
+      --accent:       #00d4aa;       /* teal — financial data terminal feel */
+      --accent-dim:   #00d4aa22;
+      --warn:         #f59e0b;
+      --danger:       #ef4444;
+      --success:      #22c55e;
+      --mono:         'IBM Plex Mono', monospace;
+      --sans:         'IBM Plex Sans', sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    /* ── Layout ────────────────────────────────────── */
+    .shell {
+      display: grid;
+      grid-template-rows: 56px 1fr;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      color: var(--accent);
+    }
+
+    .logo-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+
+    .header-meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .main {
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      overflow: hidden;
+    }
+
+    /* ── Left panel ─────────────────────────────────── */
+    .left-panel {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    /* ── Tabs ───────────────────────────────────────── */
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      padding: 0 16px;
+    }
+
+    .tab {
+      padding: 14px 16px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    .tab.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+
+    .tab:hover:not(.active) { color: var(--text); }
+
+    /* ── Tab content ────────────────────────────────── */
+    .tab-content { display: none; flex: 1; overflow: hidden; flex-direction: column; }
+    .tab-content.active { display: flex; }
+
+    /* ── Query panel ────────────────────────────────── */
+    .query-panel {
+      padding: 24px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .query-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    .query-area {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border-light);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.6;
+      padding: 14px 16px;
+      resize: none;
+      transition: border-color 0.15s;
+      outline: none;
+    }
+
+    .query-area:focus { border-color: var(--accent); }
+    .query-area::placeholder { color: var(--text-dim); }
+
+    .query-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 12px;
+    }
+
+    .example-chips {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      border: 1px solid var(--border-light);
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .chip:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+
+    .run-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      background: var(--accent);
+      color: #000;
+      border: none;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+
+    .run-btn:hover { opacity: 0.88; }
+    .run-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ── Output area ────────────────────────────────── */
+    .output-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+    }
+
+    .report-block {
+      display: none;
+    }
+
+    .report-block.visible { display: block; }
+
+    .report-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+
+    .report-title {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .report-meta-chips {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .meta-chip {
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: var(--surface-2);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+
+    .meta-chip.highlight { color: var(--accent); border-color: var(--accent-dim); background: var(--accent-dim); }
+
+    .report-content {
+      font-size: 14px;
+      line-height: 1.75;
+      color: var(--text);
+      white-space: pre-wrap;
+      font-family: var(--sans);
+    }
+
+    .report-content h2 {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+      margin: 20px 0 8px;
+      font-family: var(--mono);
+      letter-spacing: 0.04em;
+    }
+
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--text-dim);
+      text-align: center;
+      gap: 12px;
+    }
+
+    .empty-icon {
+      font-size: 36px;
+      opacity: 0.3;
+    }
+
+    .empty-label {
+      font-family: var(--mono);
+      font-size: 12px;
+      letter-spacing: 0.06em;
+    }
+
+    /* ── Traces table ───────────────────────────────── */
+    .traces-panel {
+      flex: 1;
+      overflow: auto;
+      padding: 16px;
+    }
+
+    .refresh-btn {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 6px 14px;
+      background: transparent;
+      border: 1px solid var(--border-light);
+      color: var(--text-muted);
+      border-radius: 4px;
+      cursor: pointer;
+      margin-bottom: 16px;
+      transition: all 0.15s;
+    }
+
+    .refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    th {
+      text-align: left;
+      padding: 8px 10px;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      letter-spacing: 0.06em;
+      font-weight: 500;
+      text-transform: uppercase;
+    }
+
+    td {
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      vertical-align: top;
+    }
+
+    tr:hover td { background: var(--surface-2); cursor: pointer; }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 10px;
+    }
+
+    .badge-hit  { background: #22c55e22; color: var(--success); }
+    .badge-miss { background: #ef444422; color: var(--danger); }
+    .badge-claude { background: #8b5cf622; color: #a78bfa; }
+    .badge-openai { background: #f59e0b22; color: var(--warn); }
+
+    .node-detail {
+      display: none;
+      padding: 16px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-top: 16px;
+    }
+
+    .node-detail.visible { display: block; }
+
+    .node-row {
+      display: grid;
+      grid-template-columns: 160px 1fr;
+      gap: 8px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .node-row:last-child { border-bottom: none; }
+    .node-key { color: var(--text-muted); }
+    .node-val { color: var(--text); }
+
+    /* ── Right panel (live feed) ─────────────────────── */
+    .right-panel {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--surface);
+    }
+
+    .panel-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .live-indicator {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .live-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--text-dim);
+    }
+
+    .live-dot.running {
+      background: var(--accent);
+      animation: pulse 1s ease-in-out infinite;
+    }
+
+    .feed {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.7;
+    }
+
+    .feed-entry {
+      display: flex;
+      gap: 10px;
+      padding: 4px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .feed-time { color: var(--text-dim); min-width: 60px; }
+
+    .feed-msg { color: var(--text-muted); }
+    .feed-msg.node { color: var(--accent); font-weight: 500; }
+    .feed-msg.error { color: var(--danger); }
+    .feed-msg.done  { color: var(--success); }
+
+    .summary-panel {
+      border-top: 1px solid var(--border);
+      padding: 16px;
+      background: var(--bg);
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .summary-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+    }
+
+    .summary-label {
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+      margin-bottom: 4px;
+    }
+
+    .summary-value {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .summary-value.accent { color: var(--accent); }
+
+    /* ── Cache tab ──────────────────────────────────── */
+    .cache-panel { flex: 1; overflow: auto; padding: 24px; }
+
+    .stat-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .stat-row:last-child { border-bottom: none; }
+    .stat-row-key { color: var(--text-muted); }
+    .stat-row-val { color: var(--accent); }
+
+    .danger-btn {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 8px 18px;
+      background: transparent;
+      border: 1px solid var(--danger);
+      color: var(--danger);
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .danger-btn:hover { background: #ef444415; }
+
+    /* ── Scrollbar ──────────────────────────────────── */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-light); border-radius: 2px; }
+  </style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- ── Header ─────────────────────────────────────── -->
+  <header>
+    <div class="logo">
+      <div class="logo-dot"></div>
+      MARKET INTELLIGENCE AGENT
+    </div>
+    <div class="header-meta" id="clock">—</div>
+  </header>
+
+  <div class="main">
+
+    <!-- ── Left panel ──────────────────────────────── -->
+    <div class="left-panel">
+
+      <!-- Tabs -->
+      <div class="tabs">
+        <div class="tab active" onclick="switchTab('query')">Query</div>
+        <div class="tab" onclick="switchTab('traces')">Traces</div>
+        <div class="tab" onclick="switchTab('cache')">Cache</div>
+      </div>
+
+      <!-- ── Query tab ──────────────────────────────── -->
+      <div class="tab-content active" id="tab-query">
+        <div class="query-panel">
+          <div class="query-label">Research Query</div>
+          <textarea
+            class="query-area"
+            id="queryInput"
+            rows="4"
+            placeholder="e.g. Analyse market disruptions regarding Apple's supply chain partners in Asia over the last 72 hours."
+          ></textarea>
+          <div class="query-actions">
+            <div class="example-chips">
+              <div class="chip" onclick="setQuery('Analyse Apple supply chain disruptions in Asia over the last 72 hours.')">AAPL supply chain</div>
+              <div class="chip" onclick="setQuery('What are the latest risks facing TSMC and semiconductor stocks this week?')">TSMC risks</div>
+              <div class="chip" onclick="setQuery('Summarise recent Federal Reserve signals and their impact on bond markets.')">Fed signals</div>
+            </div>
+            <button class="run-btn" id="runBtn" onclick="runAgent()">
+              <span>▶</span> Run Analysis
+            </button>
+          </div>
+        </div>
+
+        <div class="output-area" id="outputArea">
+          <div class="empty-state" id="emptyState">
+            <div class="empty-icon">◎</div>
+            <div class="empty-label">Awaiting query</div>
+          </div>
+
+          <div class="report-block" id="reportBlock">
+            <div class="report-header">
+              <div class="report-title">Intelligence Report</div>
+              <div class="report-meta-chips" id="reportMetaChips"></div>
+            </div>
+            <div class="report-content" id="reportContent"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Traces tab ─────────────────────────────── -->
+      <div class="tab-content" id="tab-traces">
+        <div class="traces-panel">
+          <button class="refresh-btn" onclick="loadTraces()">↻ Refresh</button>
+          <table id="tracesTable">
+            <thead>
+              <tr>
+                <th>Run ID</th>
+                <th>Task</th>
+                <th>Cost</th>
+                <th>Loops</th>
+                <th>Cache</th>
+                <th>LLM</th>
+                <th>Duration</th>
+              </tr>
+            </thead>
+            <tbody id="tracesBody"></tbody>
+          </table>
+          <div class="node-detail" id="nodeDetail"></div>
+        </div>
+      </div>
+
+      <!-- ── Cache tab ──────────────────────────────── -->
+      <div class="tab-content" id="tab-cache">
+        <div class="cache-panel">
+          <div class="stat-card" id="cacheStats">
+            <div class="stat-row"><span class="stat-row-key">Loading...</span></div>
+          </div>
+          <button class="danger-btn" onclick="clearCache()">✕ Clear Cache</button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ── Right panel (live feed) ─────────────────── -->
+    <div class="right-panel">
+      <div class="panel-header">
+        <span>Live Execution Feed</span>
+        <div class="live-indicator">
+          <div class="live-dot" id="liveDot"></div>
+          <span id="liveStatus">idle</span>
+        </div>
+      </div>
+
+      <div class="feed" id="feed">
+        <div class="feed-entry">
+          <span class="feed-time">--:--:--</span>
+          <span class="feed-msg">Agent ready. Submit a query to begin.</span>
+        </div>
+      </div>
+
+      <div class="summary-panel">
+        <div class="summary-grid" id="summaryGrid">
+          <div class="summary-item">
+            <div class="summary-label">Total Cost</div>
+            <div class="summary-value accent" id="s-cost">—</div>
+          </div>
+          <div class="summary-item">
+            <div class="summary-label">Critique Loops</div>
+            <div class="summary-value" id="s-loops">—</div>
+          </div>
+          <div class="summary-item">
+            <div class="summary-label">LLM Used</div>
+            <div class="summary-value" id="s-llm">—</div>
+          </div>
+          <div class="summary-item">
+            <div class="summary-label">Cache Hit</div>
+            <div class="summary-value" id="s-cache">—</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /.main -->
+</div><!-- /.shell -->
+
+<script>
+  // ── Clock ─────────────────────────────────────────
+  function updateClock() {
+    document.getElementById('clock').textContent =
+      new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  }
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  // ── Tab switching ─────────────────────────────────
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach((t, i) => {
+      const names = ['query', 'traces', 'cache'];
+      t.classList.toggle('active', names[i] === name);
+    });
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    document.getElementById(`tab-${name}`).classList.add('active');
+    if (name === 'traces') loadTraces();
+    if (name === 'cache')  loadCacheStats();
+  }
+
+  // ── Feed helpers ──────────────────────────────────
+  function feedLog(msg, type = '') {
+    const feed = document.getElementById('feed');
+    const t = new Date().toISOString().slice(11, 19);
+    const entry = document.createElement('div');
+    entry.className = 'feed-entry';
+    entry.innerHTML = `<span class="feed-time">${t}</span><span class="feed-msg ${type}">${msg}</span>`;
+    feed.appendChild(entry);
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  function setLive(running) {
+    document.getElementById('liveDot').classList.toggle('running', running);
+    document.getElementById('liveStatus').textContent = running ? 'running' : 'idle';
+  }
+
+  // ── Example chips ─────────────────────────────────
+  function setQuery(q) {
+    document.getElementById('queryInput').value = q;
+  }
+
+  // ── Run agent (SSE) ───────────────────────────────
+  function runAgent() {
+    const task = document.getElementById('queryInput').value.trim();
+    if (!task) return;
+
+    // Reset UI
+    document.getElementById('emptyState').style.display = 'none';
+    document.getElementById('reportBlock').classList.remove('visible');
+    document.getElementById('runBtn').disabled = true;
+    document.getElementById('feed').innerHTML = '';
+    setLive(true);
+
+    feedLog(`Query: ${task.slice(0, 80)}...`, 'node');
+
+    const es = new EventSource(`/analyze?task=${encodeURIComponent(task)}`, { withCredentials: false });
+
+    // POST via fetch, then read as SSE
+    fetch('/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task }),
+    }).then(resp => {
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      function read() {
+        reader.read().then(({ done, value }) => {
+          if (done) {
+            setLive(false);
+            document.getElementById('runBtn').disabled = false;
+            return;
+          }
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n\n');
+          buffer = lines.pop();
+
+          lines.forEach(block => {
+            const eventMatch = block.match(/^event: (.+)$/m);
+            const dataMatch  = block.match(/^data: (.+)$/m);
+            if (!eventMatch || !dataMatch) return;
+
+            const event = eventMatch[1];
+            const data  = JSON.parse(dataMatch[1]);
+
+            if (event === 'log') {
+              const isNode = data.message.startsWith('───');
+              feedLog(data.message, isNode ? 'node' : '');
+            }
+
+            if (event === 'error') {
+              feedLog(`Error: ${data.message}`, 'error');
+              setLive(false);
+              document.getElementById('runBtn').disabled = false;
+            }
+
+            if (event === 'complete') {
+              feedLog('✓ Report generated', 'done');
+              setLive(false);
+              document.getElementById('runBtn').disabled = false;
+
+              // Render report
+              const rb = document.getElementById('reportBlock');
+              const rc = document.getElementById('reportContent');
+              rb.classList.add('visible');
+              document.getElementById('emptyState').style.display = 'none';
+
+              // Parse markdown-style headings
+              rc.innerHTML = data.final_output
+                .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+                .replace(/\n/g, '<br>');
+
+              // Meta chips
+              const chips = document.getElementById('reportMetaChips');
+              chips.innerHTML = `
+                <span class="meta-chip ${data.fallback_triggered ? 'highlight' : ''}">${data.llm_used}</span>
+                <span class="meta-chip">$${data.total_cost_usd.toFixed(4)}</span>
+                <span class="meta-chip">${data.loop_count} loop${data.loop_count !== 1 ? 's' : ''}</span>
+                <span class="meta-chip ${data.cache_hit ? 'highlight' : ''}">${data.cache_hit ? '⚡ cache' : 'live search'}</span>
+              `;
+
+              // Summary panel
+              document.getElementById('s-cost').textContent  = `$${data.total_cost_usd.toFixed(4)}`;
+              document.getElementById('s-loops').textContent = data.loop_count;
+              document.getElementById('s-llm').textContent   = data.llm_used.replace('claude-', 'Claude ').replace('gpt-', 'GPT-');
+              document.getElementById('s-cache').textContent = data.cache_hit ? 'Yes ⚡' : 'No';
+            }
+          });
+
+          read();
+        });
+      }
+      read();
+    }).catch(err => {
+      feedLog(`Connection error: ${err.message}`, 'error');
+      setLive(false);
+      document.getElementById('runBtn').disabled = false;
+    });
+  }
+
+  // ── Traces ────────────────────────────────────────
+  async function loadTraces() {
+    const tbody = document.getElementById('tracesBody');
+    tbody.innerHTML = '<tr><td colspan="7" style="color:var(--text-dim);font-family:var(--mono);font-size:11px;padding:16px">Loading...</td></tr>';
+    try {
+      const data = await fetch('/traces').then(r => r.json());
+      tbody.innerHTML = '';
+      if (!data.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="color:var(--text-dim);font-family:var(--mono);font-size:11px;padding:16px">No runs yet.</td></tr>';
+        return;
+      }
+      data.forEach(run => {
+        const tr = document.createElement('tr');
+        const cacheClass = run.cache_hit ? 'badge-hit' : 'badge-miss';
+        const llmClass   = run.llm_used?.includes('claude') ? 'badge-claude' : 'badge-openai';
+        tr.innerHTML = `
+          <td>${run.run_id}</td>
+          <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${run.task}">${run.task?.slice(0, 45)}…</td>
+          <td>$${(run.total_cost_usd || 0).toFixed(4)}</td>
+          <td>${run.critique_loops}</td>
+          <td><span class="badge ${cacheClass}">${run.cache_hit ? 'HIT' : 'MISS'}</span></td>
+          <td><span class="badge ${llmClass}">${run.llm_used?.includes('claude') ? 'Claude' : 'GPT'}</span></td>
+          <td>${run.duration_sec?.toFixed(1)}s</td>
+        `;
+        tr.onclick = () => loadNodeTraces(run.run_id);
+        tbody.appendChild(tr);
+      });
+    } catch(e) {
+      tbody.innerHTML = `<tr><td colspan="7" style="color:var(--danger)">Error: ${e.message}</td></tr>`;
+    }
+  }
+
+  async function loadNodeTraces(runId) {
+    const detail = document.getElementById('nodeDetail');
+    detail.classList.remove('visible');
+    try {
+      const nodes = await fetch(`/traces/${runId}`).then(r => r.json());
+      if (!nodes.length) return;
+      detail.innerHTML = `<div style="font-family:var(--mono);font-size:10px;color:var(--accent);letter-spacing:.08em;text-transform:uppercase;margin-bottom:12px">Node trace — ${runId}</div>`;
+      nodes.forEach(n => {
+        const extra = n.extra || {};
+        const extraStr = Object.entries(extra).map(([k, v]) => `<div class="node-row"><span class="node-key">${k}</span><span class="node-val">${JSON.stringify(v)}</span></div>`).join('');
+        detail.innerHTML += `
+          <div style="margin-bottom:12px;padding:12px;background:var(--bg);border-radius:4px;border:1px solid var(--border)">
+            <div style="font-family:var(--mono);font-size:11px;color:var(--accent);margin-bottom:8px">${n.node_name}</div>
+            <div class="node-row"><span class="node-key">duration</span><span class="node-val">${n.duration_sec}s</span></div>
+            <div class="node-row"><span class="node-key">llm_used</span><span class="node-val">${n.llm_used || '—'}</span></div>
+            <div class="node-row"><span class="node-key">tokens in/out</span><span class="node-val">${n.input_tokens} / ${n.output_tokens}</span></div>
+            <div class="node-row"><span class="node-key">cost</span><span class="node-val">$${n.cost_usd?.toFixed(5)}</span></div>
+            ${extraStr}
+          </div>
+        `;
+      });
+      detail.classList.add('visible');
+    } catch(e) {
+      console.error(e);
+    }
+  }
+
+  // ── Cache stats ───────────────────────────────────
+  async function loadCacheStats() {
+    try {
+      const s = await fetch('/cache/stats').then(r => r.json());
+      document.getElementById('cacheStats').innerHTML = `
+        <div class="stat-row"><span class="stat-row-key">Total cached documents</span><span class="stat-row-val">${s.total_docs}</span></div>
+        <div class="stat-row"><span class="stat-row-key">Oldest entry</span><span class="stat-row-val">${s.oldest || '—'}</span></div>
+        <div class="stat-row"><span class="stat-row-key">Newest entry</span><span class="stat-row-val">${s.newest || '—'}</span></div>
+      `;
+    } catch(e) {
+      document.getElementById('cacheStats').innerHTML = `<div class="stat-row"><span style="color:var(--danger)">Error loading cache stats</span></div>`;
+    }
+  }
+
+  async function clearCache() {
+    if (!confirm('Clear the entire vector cache? This cannot be undone.')) return;
+    const res = await fetch('/cache', { method: 'DELETE' }).then(r => r.json());
+    feedLog(`Cache cleared — ${res.deleted_count} documents removed`, 'done');
+    loadCacheStats();
+  }
+</script>
+</body>
+</html>
