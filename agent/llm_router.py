@@ -44,7 +44,7 @@ class LLMRouter:
 
     def __init__(self) -> None:
         self._anthropic = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
-        self._openai    = OpenAI(api_key=OPENAI_API_KEY)
+        self._openai = OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
 
     # ── Public method ──────────────────────────────────────
 
@@ -55,9 +55,6 @@ class LLMRouter:
         max_tokens: int = 2048,
         temperature: float = 0.0,
     ) -> LLMResponse:
-        """
-        Calls Claude. If it raises any exception, transparently retries with OpenAI.
-        """
         try:
             return self._call_claude(
                 system=system,
@@ -66,6 +63,9 @@ class LLMRouter:
                 temperature=temperature,
             )
         except Exception as claude_err:
+            if self._openai is None:
+                print(f"[LLMRouter] Claude failed ({claude_err}). No OpenAI key configured — cannot fall back.")
+                raise
             print(f"[LLMRouter] Claude failed ({claude_err}). Falling back to OpenAI.")
             return self._call_openai(
                 system=system,
