@@ -6,7 +6,7 @@
   <title>Market Intelligence Agent</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&family=Lora:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet" />
 
   <style>
     /* ── Design tokens ─────────────────────────────── */
@@ -224,19 +224,29 @@
 
     .report-block.visible { display: block; }
 
+    /* ── Report card — paper lift inside dark shell ── */
+    .report-card {
+      background: #f7f4ef;
+      border-radius: 8px;
+      padding: 36px 44px 40px;
+      box-shadow: 0 4px 32px rgba(0,0,0,0.45), 0 1px 4px rgba(0,0,0,0.3);
+    }
+
     .report-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 16px;
+      margin-bottom: 22px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #d8d1c4;
     }
 
     .report-title {
       font-family: var(--mono);
-      font-size: 11px;
-      letter-spacing: 0.08em;
+      font-size: 10px;
+      letter-spacing: 0.1em;
       text-transform: uppercase;
-      color: var(--accent);
+      color: #8a7f72;
     }
 
     .report-meta-chips {
@@ -250,29 +260,179 @@
       font-size: 10px;
       padding: 3px 8px;
       border-radius: 4px;
-      background: var(--surface-2);
-      color: var(--text-muted);
-      border: 1px solid var(--border);
+      background: #ede8e0;
+      color: #8a7f72;
+      border: 1px solid #d0c8bc;
     }
 
-    .meta-chip.highlight { color: var(--accent); border-color: var(--accent-dim); background: var(--accent-dim); }
+    .meta-chip.highlight { color: #c06a1a; border-color: #e8b97a; background: #fdf0e0; }
 
     .report-content {
-      font-size: 14px;
+      font-family: 'Lora', Georgia, serif;
+      font-size: 15.5px;
       line-height: 1.75;
-      color: var(--text);
-      white-space: pre-wrap;
-      font-family: var(--sans);
+      color: #2c2825;
+      max-width: 72ch;
+    }
+
+    .report-content p {
+      margin: 0 0 6px;
+    }
+
+    .report-content p.gap {
+      margin: 0 0 10px;
+    }
+
+    .report-content hr {
+      border: none;
+      border-top: 1px solid #d8d1c4;
+      margin: 18px 0;
     }
 
     .report-content h2 {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--accent);
-      margin: 20px 0 8px;
       font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #8a7f72;
+      margin: 22px 0 8px;
+      padding-bottom: 5px;
+      border-bottom: 1px solid #d8d1c4;
+    }
+
+    .report-content h2:first-child { margin-top: 0; }
+
+    .report-content h3 {
+      font-family: 'Lora', Georgia, serif;
+      font-size: 15px;
+      font-weight: 600;
+      font-style: italic;
+      color: #3d3530;
+      margin: 16px 0 4px;
+    }
+
+    .report-content strong {
+      font-weight: 600;
+      color: #1a1614;
+    }
+
+    .report-content em {
+      font-style: italic;
+      color: #4a403a;
+    }
+
+    .report-content ul {
+      margin: 6px 0 10px;
+      padding-left: 1.4em;
+    }
+
+    .report-content li {
+      margin-bottom: 4px;
+      color: #2c2825;
+    }
+
+    .report-content li::marker {
+      color: #b09f8c;
+    }
+
+    /* Copy button — inverted for light card */
+    .copy-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: none;
+      border: 1px solid #c8bfb4;
+      border-radius: 4px;
+      color: #8a7f72;
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 3px 8px;
+      cursor: pointer;
+      transition: color 0.15s, border-color 0.15s;
       letter-spacing: 0.04em;
     }
+    .copy-btn:hover { color: #c06a1a; border-color: #c06a1a; }
+    .copy-btn.copied { color: #2d7a45; border-color: #2d7a45; }
+
+    /* ── Full-screen reading overlay ──────────────── */
+    #readingOverlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: rgba(5, 7, 10, 0.82);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      align-items: flex-start;
+      justify-content: center;
+      padding: 40px 20px 60px;
+      overflow-y: auto;
+      animation: overlayIn 0.18s ease;
+    }
+
+    #readingOverlay.open { display: flex; }
+
+    @keyframes overlayIn {
+      from { opacity: 0; }
+      to   { opacity: 1; }
+    }
+
+    #readingModal {
+      background: #f7f4ef;
+      border-radius: 10px;
+      width: min(860px, 100%);
+      padding: 44px 56px 52px;
+      box-shadow: 0 24px 80px rgba(0,0,0,0.65), 0 4px 16px rgba(0,0,0,0.4);
+      position: relative;
+      animation: modalIn 0.2s ease;
+    }
+
+    @keyframes modalIn {
+      from { transform: translateY(16px); opacity: 0; }
+      to   { transform: translateY(0);    opacity: 1; }
+    }
+
+    #readingModal .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #d8d1c4;
+    }
+
+    #readingModal .modal-title {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #8a7f72;
+    }
+
+    #readingModal .modal-chips {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    #readingModalClose {
+      background: none;
+      border: 1px solid #c8bfb4;
+      border-radius: 4px;
+      color: #8a7f72;
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 3px 8px;
+      cursor: pointer;
+      letter-spacing: 0.04em;
+      transition: color 0.15s, border-color 0.15s;
+      white-space: nowrap;
+    }
+    #readingModalClose:hover { color: #c06a1a; border-color: #c06a1a; }
+
+    #readingModalBody { }
 
     .empty-state {
       display: flex;
@@ -544,6 +704,7 @@
       <!-- Tabs -->
       <div class="tabs">
         <div class="tab active" onclick="switchTab('query')">Query</div>
+        <div class="tab" onclick="switchTab('compare')">Compare</div>
         <div class="tab" onclick="switchTab('traces')">Traces</div>
         <div class="tab" onclick="switchTab('cache')">Cache</div>
       </div>
@@ -577,12 +738,89 @@
           </div>
 
           <div class="report-block" id="reportBlock">
-            <div class="report-header">
-              <div class="report-title">Intelligence Report</div>
-              <div class="report-meta-chips" id="reportMetaChips"></div>
+            <div class="report-card">
+              <div class="report-header">
+                <div class="report-title">Intelligence Report</div>
+                <div style="display:flex;align-items:center;gap:8px">
+                  <div class="report-meta-chips" id="reportMetaChips"></div>
+                  <button class="copy-btn" id="copyBtn" onclick="copyReport('reportContent','copyBtn')">⎘ Copy</button>
+                  <button class="copy-btn" onclick="expandReport('reportContent','Intelligence Report',document.getElementById('reportMetaChips').innerHTML)">⛶ Expand</button>
+                </div>
+              </div>
+              <div class="report-content" id="reportContent"></div>
             </div>
-            <div class="report-content" id="reportContent"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- ── Compare tab ──────────────────────────────── -->
+      <div class="tab-content" id="tab-compare">
+        <div class="query-panel" style="border-bottom:1px solid var(--border);padding-bottom:16px">
+          <div class="query-label">Compare Search Sources — same query, two providers</div>
+          <div class="query-actions" style="margin-top:8px">
+            <div style="font-size:11px;color:var(--text-dim);font-family:var(--mono)">Uses the query from the Query tab</div>
+            <button class="run-btn" id="compareBtn" onclick="runCompare()" style="background:linear-gradient(135deg,#0ea5e9,#00d4aa)">
+              <span>⇄</span> Compare Sources
+            </button>
+          </div>
+          <div style="display:flex;gap:12px;margin-top:10px">
+            <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-family:var(--mono);color:var(--text-muted)">
+              <div id="tavilyDot" class="live-dot"></div><span id="tavilyStatus">Tavily — idle</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-family:var(--mono);color:var(--text-muted)">
+              <div id="ddgDot" class="live-dot"></div><span id="ddgStatus">DuckDuckGo — idle</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0;flex:1;overflow:hidden;min-height:0">
+
+          <!-- Tavily column -->
+          <div style="display:flex;flex-direction:column;border-right:1px solid var(--border);overflow:hidden">
+            <div style="padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--border);font-family:var(--mono);font-size:11px;font-weight:500;color:var(--accent);letter-spacing:.08em;text-transform:uppercase">
+              Tavily (News API)
+            </div>
+            <div style="flex:1;overflow-y:auto;padding:16px" id="tavilyOutputArea">
+              <div class="empty-state" id="tavilyEmpty"><div class="empty-icon">◎</div><div class="empty-label">Awaiting compare run</div></div>
+              <div class="report-block" id="tavilyBlock">
+                <div class="report-card">
+                  <div class="report-header">
+                    <div class="report-title">Tavily Report</div>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <div class="report-meta-chips" id="tavilyChips"></div>
+                      <button class="copy-btn" id="tavilyCopyBtn" onclick="copyReport('tavilyContent','tavilyCopyBtn')">⎘ Copy</button>
+                      <button class="copy-btn" onclick="expandReport('tavilyContent','Tavily Report',document.getElementById('tavilyChips').innerHTML)">⛶ Expand</button>
+                    </div>
+                  </div>
+                  <div class="report-content" id="tavilyContent"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- DuckDuckGo column -->
+          <div style="display:flex;flex-direction:column;overflow:hidden">
+            <div style="padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--border);font-family:var(--mono);font-size:11px;font-weight:500;color:#0ea5e9;letter-spacing:.08em;text-transform:uppercase">
+              DuckDuckGo (Web)
+            </div>
+            <div style="flex:1;overflow-y:auto;padding:16px" id="ddgOutputArea">
+              <div class="empty-state" id="ddgEmpty"><div class="empty-icon">◎</div><div class="empty-label">Awaiting compare run</div></div>
+              <div class="report-block" id="ddgBlock">
+                <div class="report-card">
+                  <div class="report-header">
+                    <div class="report-title">DuckDuckGo Report</div>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <div class="report-meta-chips" id="ddgChips"></div>
+                      <button class="copy-btn" id="ddgCopyBtn" onclick="copyReport('ddgContent','ddgCopyBtn')">⎘ Copy</button>
+                      <button class="copy-btn" onclick="expandReport('ddgContent','DuckDuckGo Report',document.getElementById('ddgChips').innerHTML)">⛶ Expand</button>
+                    </div>
+                  </div>
+                  <div class="report-content" id="ddgContent"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
         </div>
       </div>
 
@@ -662,6 +900,20 @@
   </div><!-- /.main -->
 </div><!-- /.shell -->
 
+<!-- ── Full-screen reading overlay ─────────────────── -->
+<div id="readingOverlay">
+  <div id="readingModal">
+    <div class="modal-header">
+      <div class="modal-title" id="readingModalTitle">Report</div>
+      <div class="modal-chips">
+        <div id="readingModalChips" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+        <button id="readingModalClose">✕</button>
+      </div>
+    </div>
+    <div class="report-content" id="readingModalBody"></div>
+  </div>
+</div>
+
 <script>
   // ── Clock ─────────────────────────────────────────
   function updateClock() {
@@ -671,10 +923,83 @@
   updateClock();
   setInterval(updateClock, 1000);
 
+  // ── Minimal Markdown → HTML renderer ─────────────
+  function mdToHtml(md) {
+    // Inline formatters (applied to any block of text)
+    function inlines(s) {
+      return s
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*(.+?)\*/g,     '<em>$1</em>');
+    }
+
+    const lines  = md.split('\n');
+    const chunks = [];   // final HTML fragments
+    let listBuf  = [];   // accumulate consecutive <li> lines
+
+    function flushList() {
+      if (!listBuf.length) return;
+      chunks.push('<ul>' + listBuf.join('') + '</ul>');
+      listBuf = [];
+    }
+
+    for (let raw of lines) {
+      const line = raw.trimEnd();
+
+      // Headings
+      if (/^### (.+)/.test(line)) {
+        flushList();
+        chunks.push(`<h3>${inlines(line.replace(/^### /, ''))}</h3>`);
+      } else if (/^## (.+)/.test(line)) {
+        flushList();
+        chunks.push(`<h2>${inlines(line.replace(/^## /, ''))}</h2>`);
+      } else if (/^# (.+)/.test(line)) {
+        flushList();
+        chunks.push(`<h2>${inlines(line.replace(/^# /, ''))}</h2>`);
+      // Horizontal rule
+      } else if (/^---+$/.test(line.trim())) {
+        flushList();
+        chunks.push('<hr>');
+      // Bullet list item
+      } else if (/^[-•*]\s+(.+)/.test(line)) {
+        listBuf.push(`<li>${inlines(line.replace(/^[-•*]\s+/, ''))}</li>`);
+      // Blank line — paragraph break
+      } else if (line.trim() === '') {
+        flushList();
+        chunks.push('<p class="gap"></p>');
+      // Normal paragraph text
+      } else {
+        flushList();
+        chunks.push(`<p>${inlines(line)}</p>`);
+      }
+    }
+    flushList();
+
+    // Collapse consecutive <p class="gap"> into one
+    return chunks.join('').replace(/(<p class="gap"><\/p>){2,}/g, '<p class="gap"></p>');
+  }
+
+  // ── Copy report to clipboard ──────────────────────
+  function copyReport(contentId, btnId) {
+    const el = document.getElementById(contentId);
+    const btn = document.getElementById(btnId);
+    if (!el || !btn) return;
+    navigator.clipboard.writeText(el.innerText).then(() => {
+      btn.textContent = '✓ Copied';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = '⎘ Copy';
+        btn.classList.remove('copied');
+      }, 1500);
+    }).catch(() => {
+      btn.textContent = 'Error';
+      setTimeout(() => { btn.textContent = '⎘ Copy'; }, 1500);
+    });
+  }
+
   // ── Tab switching ─────────────────────────────────
   function switchTab(name) {
     document.querySelectorAll('.tab').forEach((t, i) => {
-      const names = ['query', 'traces', 'cache'];
+      const names = ['query', 'compare', 'traces', 'cache'];
       t.classList.toggle('active', names[i] === name);
     });
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
@@ -769,10 +1094,7 @@
               rb.classList.add('visible');
               document.getElementById('emptyState').style.display = 'none';
 
-              // Parse markdown-style headings
-              rc.innerHTML = data.final_output
-                .replace(/^## (.+)$/gm, '<h2>$1</h2>')
-                .replace(/\n/g, '<br>');
+              rc.innerHTML = mdToHtml(data.final_output);
 
               // Meta chips
               const chips = document.getElementById('reportMetaChips');
@@ -799,6 +1121,115 @@
       feedLog(`Connection error: ${err.message}`, 'error');
       setLive(false);
       document.getElementById('runBtn').disabled = false;
+    });
+  }
+
+  // ── Compare (side-by-side) ────────────────────────
+  function renderReport(blockId, contentId, chipsId, emptyId, data) {
+    document.getElementById(emptyId).style.display = 'none';
+    const block = document.getElementById(blockId);
+    block.classList.add('visible');
+    document.getElementById(contentId).innerHTML = mdToHtml(data.final_output);
+    document.getElementById(chipsId).innerHTML = `
+      <span class="meta-chip">${data.llm_used}</span>
+      <span class="meta-chip">$${data.total_cost_usd.toFixed(4)}</span>
+      <span class="meta-chip">${data.loop_count} loop${data.loop_count !== 1 ? 's' : ''}</span>
+    `;
+  }
+
+  function runCompare() {
+    const task = document.getElementById('queryInput').value.trim();
+    if (!task) { alert('Enter a query in the Query tab first.'); switchTab('query'); return; }
+
+    // Reset compare panels
+    ['tavilyBlock','ddgBlock'].forEach(id => document.getElementById(id).classList.remove('visible'));
+    ['tavilyEmpty','ddgEmpty'].forEach(id => { document.getElementById(id).style.display = ''; });
+    ['tavilyContent','ddgContent'].forEach(id => { document.getElementById(id).innerHTML = ''; });
+    ['tavilyChips','ddgChips'].forEach(id => { document.getElementById(id).innerHTML = ''; });
+    document.getElementById('compareBtn').disabled = true;
+    document.getElementById('feed').innerHTML = '';
+    setLive(true);
+
+    // Per-provider status dots
+    const setProviderStatus = (provider, running, label) => {
+      const dotId    = provider === 'tavily' ? 'tavilyDot' : 'ddgDot';
+      const statusId = provider === 'tavily' ? 'tavilyStatus' : 'ddgStatus';
+      const name     = provider === 'tavily' ? 'Tavily' : 'DuckDuckGo';
+      document.getElementById(dotId).classList.toggle('running', running);
+      document.getElementById(statusId).textContent = `${name} — ${label}`;
+    };
+    setProviderStatus('tavily',     true, 'running');
+    setProviderStatus('duckduckgo', true, 'running');
+
+    feedLog(`Query: ${task.slice(0, 80)}...`, 'node');
+
+    fetch('/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task }),
+    }).then(resp => {
+      const reader  = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      function read() {
+        reader.read().then(({ done, value }) => {
+          if (done) {
+            setLive(false);
+            document.getElementById('compareBtn').disabled = false;
+            return;
+          }
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n\n');
+          buffer = lines.pop();
+
+          lines.forEach(block => {
+            const eventMatch = block.match(/^event: (.+)$/m);
+            const dataMatch  = block.match(/^data: (.+)$/m);
+            if (!eventMatch || !dataMatch) return;
+
+            const event    = eventMatch[1];
+            const data     = JSON.parse(dataMatch[1]);
+            const provider = data.provider || '';
+            const tag      = provider === 'tavily' ? '[Tavily]' : provider === 'duckduckgo' ? '[DDG]' : '';
+
+            if (event === 'log') {
+              const isNode = data.message.includes('───');
+              feedLog(`${tag} ${data.message}`, isNode ? 'node' : '');
+            }
+
+            if (event === 'error') {
+              feedLog(`${tag} Error: ${data.message}`, 'error');
+              if (provider) setProviderStatus(provider, false, 'error');
+              else { setProviderStatus('tavily', false, 'error'); setProviderStatus('duckduckgo', false, 'error'); }
+            }
+
+            if (event === 'complete') {
+              feedLog(`${tag} ✓ Report ready`, 'done');
+              setProviderStatus(provider, false, 'done');
+              if (provider === 'tavily') {
+                renderReport('tavilyBlock', 'tavilyContent', 'tavilyChips', 'tavilyEmpty', data);
+              } else if (provider === 'duckduckgo') {
+                renderReport('ddgBlock', 'ddgContent', 'ddgChips', 'ddgEmpty', data);
+              }
+              // If both done, re-enable button and stop live indicator
+              const tavilyDone = !document.getElementById('tavilyDot').classList.contains('running');
+              const ddgDone    = !document.getElementById('ddgDot').classList.contains('running');
+              if (tavilyDone && ddgDone) {
+                setLive(false);
+                document.getElementById('compareBtn').disabled = false;
+              }
+            }
+          });
+
+          read();
+        });
+      }
+      read();
+    }).catch(err => {
+      feedLog(`Connection error: ${err.message}`, 'error');
+      setLive(false);
+      document.getElementById('compareBtn').disabled = false;
     });
   }
 
@@ -881,6 +1312,42 @@
     feedLog(`Cache cleared — ${res.deleted_count} documents removed`, 'done');
     loadCacheStats();
   }
+  // ── Full-screen reading overlay ───────────────────
+  (function () {
+    // Overlay is shared across all three report panels
+    const overlay = document.getElementById('readingOverlay');
+    const modal   = document.getElementById('readingModal');
+
+    window.expandReport = function (contentId, title, chipsHtml) {
+      const src = document.getElementById(contentId);
+      if (!src) return;
+
+      document.getElementById('readingModalTitle').textContent = title;
+      document.getElementById('readingModalChips').innerHTML = chipsHtml || '';
+      document.getElementById('readingModalBody').innerHTML  = src.innerHTML;
+
+      overlay.classList.add('open');
+      document.body.style.overflow = 'hidden';
+    };
+
+    function closeOverlay() {
+      overlay.classList.remove('open');
+      document.body.style.overflow = '';
+    }
+
+    document.getElementById('readingModalClose').addEventListener('click', closeOverlay);
+
+    // Close on backdrop click (outside the modal card)
+    overlay.addEventListener('click', function (e) {
+      if (e.target === overlay) closeOverlay();
+    });
+
+    // Close on Esc
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeOverlay();
+    });
+  })();
+
 </script>
 </body>
 </html>

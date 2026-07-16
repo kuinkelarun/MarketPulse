@@ -77,6 +77,97 @@ def health():
     return {"status": "ok"}
 
 
+# ──────────────────────────────────────────────
+# Shared agent runner (bridges sync agent → async queue)
+# ──────────────────────────────────────────────
+
+def _submit_agent_run(
+    task: str,
+    queue: asyncio.Queue,
+    loop: asyncio.AbstractEventLoop,
+    search_provider: str = "tavily",
+    bypass_cache: bool = False,
+    provider_label: str = "",
+) -> None:
+    """Runs run_agent() in the current thread, routing output to an async queue."""
+    import io
+    import sys
+
+    class SSECapture(io.StringIO):
+        def write(self, msg):
+            if msg.strip():
+                asyncio.run_coroutine_threadsafe(
+                    queue.put({"type": "log", "message": msg.strip()}),
+                    loop,
+                )
+            return len(msg)
+
+    old_stdout = sys.stdout
+    sys.stdout = SSECapture()
+    result = None
+    try:
+        result = run_agent(task, search_provider=search_provider, bypass_cache=bypass_cache)
+    except Exception as e:
+        asyncio.run_coroutine_threadsafe(
+            queue.put({"type": "error", "message": str(e)}),
+            loop,
+        )
+    finally:
+        sys.stdout = old_stdout
+        if result is not None:
+            asyncio.run_coroutine_threadsafe(
+                queue.put({"type": "done", "result": result, "provider": search_provider}),
+                loop,
+            )
+
+
+async def _drain_queue(
+    queue: asyncio.Queue,
+    stream_started: float,
+    extra_event_fields: dict | None = None,
+) -> AsyncGenerator[str, None]:
+    """Drains an agent queue and yields SSE events. extra_event_fields added to complete/error."""
+    extra = extra_event_fields or {}
+    while True:
+        try:
+            item = await asyncio.wait_for(queue.get(), timeout=ANALYZE_STREAM_IDLE_TIMEOUT_SEC)
+        except asyncio.TimeoutError:
+            elapsed = int(time.monotonic() - stream_started)
+            if elapsed >= ANALYZE_TOTAL_TIMEOUT_SEC:
+                yield sse_event("error", {"message": f"Agent timed out after {ANALYZE_TOTAL_TIMEOUT_SEC}s.", **extra})
+                break
+            yield sse_event("status", {"node": "heartbeat", "message": f"Still running... {elapsed}s elapsed"})
+            await asyncio.sleep(0)
+            continue
+
+        if item["type"] == "log":
+            yield sse_event("log", {"message": item["message"], **extra})
+            await asyncio.sleep(0)
+        elif item["type"] == "error":
+            yield sse_event("error", {"message": item["message"], **extra})
+            break
+        elif item["type"] == "done":
+            result = item["result"]
+            yield sse_event("complete", {
+                "run_id":             result.get("run_id", ""),
+                "final_output":       result.get("final_output", ""),
+                "llm_used":           result.get("llm_used", ""),
+                "fallback_triggered": result.get("fallback_triggered", False),
+                "cache_hit":          result.get("cache_hit", False),
+                "loop_count":         result.get("loop_count", 0),
+                "total_cost_usd":     result.get("total_cost_usd", 0.0),
+                "total_input_tokens": result.get("total_input_tokens", 0),
+                "total_output_tokens": result.get("total_output_tokens", 0),
+                "tavily_queries":     result.get("tavily_queries", []),
+                **extra,
+            })
+            break
+
+
+# ──────────────────────────────────────────────
+# Routes
+# ──────────────────────────────────────────────
+
 @app.post("/analyze")
 async def analyze(req: AnalyzeRequest):
     """
@@ -89,89 +180,92 @@ async def analyze(req: AnalyzeRequest):
     async def event_stream() -> AsyncGenerator[str, None]:
         yield sse_event("status", {"node": "start", "message": "Agent starting...", "task": req.task})
         await asyncio.sleep(0)
-
         try:
-            # Run the agent in a thread (it's synchronous / blocking)
-            loop = asyncio.get_event_loop()
-
-            # Patch node functions to emit SSE events during execution
-            # We use a queue to bridge sync agent → async SSE stream
+            import concurrent.futures
+            loop  = asyncio.get_event_loop()
             queue: asyncio.Queue = asyncio.Queue()
+            executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+            executor.submit(_submit_agent_run, req.task, queue, loop)
+            async for chunk in _drain_queue(queue, time.monotonic()):
+                yield chunk
+        except Exception as e:
+            yield sse_event("error", {"message": str(e)})
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@app.post("/compare")
+async def compare(req: AnalyzeRequest):
+    """
+    Runs Tavily and DuckDuckGo pipelines concurrently for the same task.
+    Streams SSE events with a 'provider' field so the frontend can route
+    each event to the correct panel. Cache is bypassed for both runs.
+    """
+    if not req.task.strip():
+        raise HTTPException(status_code=400, detail="Task cannot be empty.")
+
+    async def event_stream() -> AsyncGenerator[str, None]:
+        yield sse_event("status", {"node": "start", "message": "Starting comparison...", "task": req.task})
+        await asyncio.sleep(0)
+        try:
+            import concurrent.futures
+            loop = asyncio.get_event_loop()
+            tavily_q: asyncio.Queue = asyncio.Queue()
+            ddg_q:    asyncio.Queue = asyncio.Queue()
+            executor = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+            executor.submit(_submit_agent_run, req.task, tavily_q, loop, "tavily",     True, "Tavily")
+            executor.submit(_submit_agent_run, req.task, ddg_q,    loop, "duckduckgo", True, "DDG")
+
+            tavily_done = False
+            ddg_done    = False
             stream_started = time.monotonic()
 
-            def _run():
-                import sys, io
-                result = None
-                # Capture print output and route to queue
-                class SSECapture(io.StringIO):
-                    def write(self, msg):
-                        if msg.strip():
-                            asyncio.run_coroutine_threadsafe(
-                                queue.put({"type": "log", "message": msg.strip()}),
-                                loop,
-                            )
-                        return len(msg)
+            while not (tavily_done and ddg_done):
+                # Poll both queues each iteration
+                for q, provider, is_done_flag in [
+                    (tavily_q, "tavily",     tavily_done),
+                    (ddg_q,    "duckduckgo", ddg_done),
+                ]:
+                    if is_done_flag:
+                        continue
+                    try:
+                        item = q.get_nowait()
+                    except asyncio.QueueEmpty:
+                        continue
 
-                old_stdout = sys.stdout
-                sys.stdout = SSECapture()
-                try:
-                    result = run_agent(req.task)
-                except Exception as e:
-                    asyncio.run_coroutine_threadsafe(queue.put({"type": "error", "message": str(e)}), loop)
-                finally:
-                    sys.stdout = old_stdout
-                    if result is not None:
-                        asyncio.run_coroutine_threadsafe(queue.put({"type": "done", "result": result}), loop)
-
-            import concurrent.futures
-            executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-            executor.submit(_run)
-
-            # Stream log messages from the queue until done
-            while True:
-                try:
-                    item = await asyncio.wait_for(queue.get(), timeout=ANALYZE_STREAM_IDLE_TIMEOUT_SEC)
-                except asyncio.TimeoutError:
-                    elapsed = int(time.monotonic() - stream_started)
-                    if elapsed >= ANALYZE_TOTAL_TIMEOUT_SEC:
-                        yield sse_event("error", {
-                            "message": (
-                                f"Agent timed out after {ANALYZE_TOTAL_TIMEOUT_SEC}s. "
-                                "Try a narrower query or increase ANALYZE_TOTAL_TIMEOUT_SEC."
-                            )
+                    if item["type"] == "log":
+                        yield sse_event("log", {"message": item["message"], "provider": provider})
+                    elif item["type"] == "error":
+                        yield sse_event("error", {"message": item["message"], "provider": provider})
+                        if provider == "tavily":
+                            tavily_done = True
+                        else:
+                            ddg_done = True
+                    elif item["type"] == "done":
+                        result = item["result"]
+                        yield sse_event("complete", {
+                            "provider":           provider,
+                            "run_id":             result.get("run_id", ""),
+                            "final_output":       result.get("final_output", ""),
+                            "llm_used":           result.get("llm_used", ""),
+                            "fallback_triggered": result.get("fallback_triggered", False),
+                            "cache_hit":          result.get("cache_hit", False),
+                            "loop_count":         result.get("loop_count", 0),
+                            "total_cost_usd":     result.get("total_cost_usd", 0.0),
+                            "total_input_tokens": result.get("total_input_tokens", 0),
+                            "total_output_tokens": result.get("total_output_tokens", 0),
                         })
-                        break
+                        if provider == "tavily":
+                            tavily_done = True
+                        else:
+                            ddg_done = True
 
-                    yield sse_event("status", {
-                        "node": "heartbeat",
-                        "message": f"Still running... {elapsed}s elapsed",
-                    })
-                    await asyncio.sleep(0)
-                    continue
-
-                if item["type"] == "log":
-                    yield sse_event("log", {"message": item["message"]})
-                    await asyncio.sleep(0)
-
-                elif item["type"] == "error":
-                    yield sse_event("error", {"message": item["message"]})
+                elapsed = int(time.monotonic() - stream_started)
+                if elapsed >= ANALYZE_TOTAL_TIMEOUT_SEC:
+                    yield sse_event("error", {"message": f"Compare timed out after {ANALYZE_TOTAL_TIMEOUT_SEC}s."})
                     break
 
-                elif item["type"] == "done":
-                    result = item["result"]
-                    yield sse_event("complete", {
-                        "run_id":            result.get("run_id", ""),
-                        "final_output":      result.get("final_output", ""),
-                        "llm_used":          result.get("llm_used", ""),
-                        "fallback_triggered": result.get("fallback_triggered", False),
-                        "cache_hit":         result.get("cache_hit", False),
-                        "loop_count":        result.get("loop_count", 0),
-                        "total_cost_usd":    result.get("total_cost_usd", 0.0),
-                        "total_input_tokens": result.get("total_input_tokens", 0),
-                        "total_output_tokens": result.get("total_output_tokens", 0),
-                        "tavily_queries":    result.get("tavily_queries", []),
-                    })
-                    break
+                await asyncio.sleep(0.1)
 
         except Exception as e:
             yield sse_event("error", {"message": str(e)})

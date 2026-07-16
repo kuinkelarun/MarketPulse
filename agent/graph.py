@@ -31,7 +31,7 @@ from agent.nodes import (
     check_vector_db_node,
     critique_node,
     synthesis_node,
-    tavily_search_node,
+    web_search_node,
 )
 from agent.state import AgentState
 from config import MAX_CRITIQUE_LOOPS
@@ -75,7 +75,7 @@ def build_graph() -> StateGraph:
     workflow = StateGraph(AgentState)
 
     workflow.add_node("check_cache",      check_vector_db_node)
-    workflow.add_node("tavily_search",    tavily_search_node)
+    workflow.add_node("tavily_search",    web_search_node)
     workflow.add_node("critique_results", critique_node)
     workflow.add_node("synthesis",        synthesis_node)
 
@@ -113,10 +113,15 @@ def build_graph() -> StateGraph:
 # Public run function (used by FastAPI)
 # ──────────────────────────────────────────────
 
-def run_agent(task: str) -> dict:
+def run_agent(task: str, search_provider: str = "tavily", bypass_cache: bool = False) -> dict:
     """
     Executes the full agent pipeline for a given task string.
     Returns the final AgentState dict.
+
+    Args:
+        task:            The user's query.
+        search_provider: "tavily" (default) or "duckduckgo".
+        bypass_cache:    If True, skips the vector DB cache (used for compare runs).
     """
     run_id  = str(uuid.uuid4())[:8]
     tracer  = Tracer(run_id=run_id, task=task)
@@ -142,7 +147,9 @@ def run_agent(task: str) -> dict:
         "total_output_tokens":   0,
         "total_cost_usd":        0.0,
         "final_output":          "",
-        "_tracer":               tracer,   # passed through state for node access
+        "search_provider":       search_provider,
+        "_bypass_cache":         bypass_cache,
+        "_tracer":               tracer,
     }
 
     config = {"recursion_limit": 25}

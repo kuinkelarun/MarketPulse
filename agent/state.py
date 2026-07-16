@@ -35,5 +35,9 @@ class AgentState(TypedDict):
     # ── Output ────────────────────────────────────────────
     final_output: str                # Synthesised market intelligence report
 
+    # ── Search provider ───────────────────────────────────
+    search_provider: str             # "tavily" | "duckduckgo"
+
     # ── Internal ──────────────────────────────────────────
+    _bypass_cache: bool              # If True, skip vector DB lookup (compare runs)
     _tracer: Any                     # Tracer instance injected by graph.py

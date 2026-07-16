@@ -118,9 +118,9 @@ CACHE_MAX_AGE_HOURS        = 6      # Critique will flag data older than this as
 # ──────────────────────────────────────────────
 # Agent Loop Settings
 # ──────────────────────────────────────────────
-MAX_CRITIQUE_LOOPS = 3   # Hard ceiling to prevent infinite re-fetch cycles
-TAVILY_MAX_RESULTS = 4
-TAVILY_SEARCH_DEPTH = "advanced"
+MAX_CRITIQUE_LOOPS     = 3   # Hard ceiling for both providers
+TAVILY_MAX_RESULTS     = 4
+TAVILY_SEARCH_DEPTH    = "advanced"
 
 # ──────────────────────────────────────────────
 # SQLite Trace DB

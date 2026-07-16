@@ -12,33 +12,21 @@ from __future__ import annotations
 
 import json
 
-from langchain_community.tools.tavily_search import TavilySearchResults
-
 from agent.llm_router import LLMRouter
+from agent.search_providers import search_duckduckgo, search_tavily
 from agent.state import AgentState
 from config import (
     CACHE_MAX_AGE_HOURS,
     MAX_CRITIQUE_LOOPS,
     TAVILY_MAX_RESULTS,
-    TAVILY_SEARCH_DEPTH,
-    TAVILY_API_KEY,
 )
 from db.vector_store import VectorStore
 from tracing.cost_calculator import CostCalculator
 from tracing.tracer import Tracer
 
-import os
-os.environ.setdefault("TAVILY_API_KEY", TAVILY_API_KEY)
-
 # ── Shared singletons ──────────────────────────────────────────
 _llm    = LLMRouter()
 _vstore = VectorStore()
-_tavily = TavilySearchResults(
-    max_results=TAVILY_MAX_RESULTS,
-    search_depth=TAVILY_SEARCH_DEPTH,
-    topic="news",
-    include_raw_content=True,
-)
 
 
 # ──────────────────────────────────────────────────────────────
@@ -54,22 +42,31 @@ def check_vector_db_node(state: AgentState) -> dict:
     print("─── [1/4] CHECKING VECTOR DATABASE CACHE ───")
 
     with tracer.node_span("check_cache") as span:
-        result = _vstore.lookup(state["task"])
+        if state.get("_bypass_cache"):
+            print("     Cache bypassed (compare mode)")
+            result_hit, result_score, result_age = False, 0.0, 0.0
+            result_docs, result_meta = [], []
+        else:
+            result = _vstore.lookup(state["task"])
+            result_hit   = result.hit
+            result_score = result.score
+            result_age   = result.age_hours
+            result_docs  = result.docs if result.hit else []
+            result_meta  = result.metadata if result.hit else []
+            print(f"     Cache hit={result_hit} | score={result_score} | age={result_age}h")
 
         span["extra"] = {
-            "cache_hit":       result.hit,
-            "similarity_score": result.score,
-            "age_hours":       result.age_hours,
-            "docs_returned":   len(result.docs),
+            "cache_hit":        result_hit,
+            "similarity_score": result_score,
+            "age_hours":        result_age,
+            "docs_returned":    len(result_docs),
         }
 
-        print(f"     Cache hit={result.hit} | score={result.score} | age={result.age_hours}h")
-
     return {
-        "cache_hit":             result.hit,
-        "cache_similarity_score": result.score,
-        "retrieved_docs":        result.docs if result.hit else [],
-        "source_metadata":       result.metadata if result.hit else [],
+        "cache_hit":             result_hit,
+        "cache_similarity_score": result_score,
+        "retrieved_docs":        result_docs,
+        "source_metadata":       result_meta,
         "loop_count":            0,
         "tavily_queries":        [],
         "tavily_results_counts": [],
@@ -77,28 +74,31 @@ def check_vector_db_node(state: AgentState) -> dict:
 
 
 # ──────────────────────────────────────────────────────────────
-# Node 2 — Tavily Web Search
+# Node 2 — Web Search (Tavily or DuckDuckGo)
 # ──────────────────────────────────────────────────────────────
 
-def tavily_search_node(state: AgentState) -> dict:
+def web_search_node(state: AgentState) -> dict:
     """
-    Fires a Tavily search using either the original task (first loop)
-    or the refined query suggested by the critique node (subsequent loops).
+    Fires a web search using the provider specified in state["search_provider"].
+    Uses either the original task (first loop) or the refined query from critique.
     Appends new documents to retrieved_docs.
     """
     tracer: Tracer = state["_tracer"]
-    loop = state.get("loop_count", 0)
-    print(f"─── [2/4] TAVILY WEB SEARCH (loop {loop + 1}/{MAX_CRITIQUE_LOOPS}) ───")
+    loop     = state.get("loop_count", 0)
+    provider = state.get("search_provider", "tavily")
+    label    = "TAVILY" if provider == "tavily" else "DUCKDUCKGO"
+    print(f"─── [2/4] {label} WEB SEARCH (loop {loop + 1}/{MAX_CRITIQUE_LOOPS}) ───")
 
-    with tracer.node_span("tavily_search") as span:
+    with tracer.node_span("web_search") as span:
         query = state.get("search_query") or state["task"]
 
-        raw_results = _tavily.invoke({"query": query})
-        new_docs    = [r.get("content", "") for r in raw_results if r.get("content")]
-        new_meta    = [
-            {"source": "tavily", "url": r.get("url", ""), "title": r.get("title", "")}
-            for r in raw_results
-        ]
+        if provider == "duckduckgo":
+            results = search_duckduckgo(query, max_results=TAVILY_MAX_RESULTS)
+        else:
+            results = search_tavily(query, max_results=TAVILY_MAX_RESULTS)
+
+        new_docs = [r["content"] for r in results]
+        new_meta = [{"source": provider, "url": r["url"], "title": r["title"]} for r in results]
 
         print(f"     Query: '{query}' → {len(new_docs)} results")
 
@@ -106,6 +106,7 @@ def tavily_search_node(state: AgentState) -> dict:
             "query":          query,
             "results_count":  len(new_docs),
             "loop_count":     loop + 1,
+            "provider":       provider,
         }
 
     combined_docs  = list(state.get("retrieved_docs", [])) + new_docs
@@ -136,7 +137,7 @@ def critique_node(state: AgentState) -> dict:
     Returns APPROVED or REJECTED with a refined search query.
     """
     tracer: Tracer = state["_tracer"]
-    loop = state.get("loop_count", 0)
+    loop     = state.get("loop_count", 0)
     print("─── [3/4] CRITIQUING RESEARCH RESULTS ───")
 
     # Hard ceiling: approve regardless after MAX loops
