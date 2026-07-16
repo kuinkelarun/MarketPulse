@@ -25,8 +25,9 @@ from config import (
     CACHE_SIMILARITY_THRESHOLD,
     CHROMA_COLLECTION,
     CHROMA_PERSIST_DIR,
-    EMBEDDING_MODEL,
+    EMBEDDING_PROVIDER,
     LLM_PROVIDER,
+    OPENAI_EMBEDDING_MODEL,
     OPENAI_API_KEY,
 )
 
@@ -42,23 +43,62 @@ class VectorStore:
     """
 
     def __init__(self) -> None:
-        if LLM_PROVIDER == "azure_openai":
-            self._embeddings = AzureOpenAIEmbeddings(
-                azure_deployment=AZURE_OPENAI_EMBEDDING_DEPLOYMENT,
-                azure_endpoint=AZURE_OPENAI_ENDPOINT,
-                api_key=AZURE_OPENAI_API_KEY,
-                api_version=AZURE_OPENAI_API_VERSION,
+        self._embeddings = None
+        self._db = None
+        self._disabled_reason = ""
+        self._embedding_provider = ""
+
+        try:
+            provider = EMBEDDING_PROVIDER
+            if provider == "auto":
+                provider = "azure_openai" if LLM_PROVIDER == "azure_openai" else "openai"
+            if provider == "azure":
+                provider = "azure_openai"
+
+            self._embedding_provider = provider
+
+            if provider == "azure_openai":
+                if not (AZURE_OPENAI_API_KEY and AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_EMBEDDING_DEPLOYMENT):
+                    self._disabled_reason = (
+                        "Vector cache disabled: Azure OpenAI embedding settings are incomplete. "
+                        "Set AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, and AZURE_OPENAI_EMBEDDING_DEPLOYMENT."
+                    )
+                    print(f"[VectorStore] {self._disabled_reason}")
+                    return
+                self._embeddings = AzureOpenAIEmbeddings(
+                    azure_deployment=AZURE_OPENAI_EMBEDDING_DEPLOYMENT,
+                    azure_endpoint=AZURE_OPENAI_ENDPOINT,
+                    api_key=AZURE_OPENAI_API_KEY,
+                    api_version=AZURE_OPENAI_API_VERSION,
+                )
+            elif provider == "openai":
+                if not OPENAI_API_KEY:
+                    self._disabled_reason = (
+                        "Vector cache disabled: OPENAI_API_KEY is not set for embeddings."
+                    )
+                    print(f"[VectorStore] {self._disabled_reason}")
+                    return
+                self._embeddings = OpenAIEmbeddings(
+                    model=OPENAI_EMBEDDING_MODEL,
+                    openai_api_key=OPENAI_API_KEY,
+                )
+            else:
+                self._disabled_reason = (
+                    f"Vector cache disabled: unsupported EMBEDDING_PROVIDER '{provider}'. "
+                    "Use auto, openai, or azure_openai."
+                )
+                print(f"[VectorStore] {self._disabled_reason}")
+                return
+
+            self._db = Chroma(
+                collection_name=CHROMA_COLLECTION,
+                embedding_function=self._embeddings,
+                persist_directory=CHROMA_PERSIST_DIR,
             )
-        else:
-            self._embeddings = OpenAIEmbeddings(
-                model=EMBEDDING_MODEL,
-                openai_api_key=OPENAI_API_KEY,
-            )
-        self._db = Chroma(
-            collection_name=CHROMA_COLLECTION,
-            embedding_function=self._embeddings,
-            persist_directory=CHROMA_PERSIST_DIR,
-        )
+        except Exception as exc:
+            self._db = None
+            self._disabled_reason = f"Vector cache disabled: failed to initialize embeddings/Chroma ({exc})."
+            print(f"[VectorStore] {self._disabled_reason}")
 
     # ── Lookup ─────────────────────────────────────────────
 
@@ -73,6 +113,9 @@ class VectorStore:
           • age_hours   – how old the best matching doc is
           • metadata    – list of metadata dicts per doc
         """
+        if self._db is None:
+            return CacheLookupResult(hit=False, docs=[], score=0.0, age_hours=0.0, metadata=[])
+
         try:
             results = self._db.similarity_search_with_relevance_scores(query, k=k)
         except Exception:
@@ -83,8 +126,10 @@ class VectorStore:
             return CacheLookupResult(hit=False, docs=[], score=0.0, age_hours=0.0, metadata=[])
 
         best_score = max(score for _, score in results)
-        docs       = [doc.page_content for doc, _ in results]
-        metadatas  = [doc.metadata     for doc, _ in results]
+        metadatas  = [doc.metadata for doc, _ in results]
+        # Report is stored in metadata; page_content holds the task query (for embedding only)
+        docs       = [m.get("report") or doc.page_content for doc, m in zip(
+                          [d for d, _ in results], metadatas)]
 
         # Calculate age of the best matching document
         age_hours = self._calc_age_hours(metadatas[0].get("timestamp", ""))
@@ -111,20 +156,30 @@ class VectorStore:
     ) -> None:
         """
         Saves text chunks to ChromaDB with rich metadata for future smart lookup.
+
+        The task string is embedded (not the report content) so that future
+        queries — which are also short strings — score high on similarity.
+        The full report is stored in metadata for retrieval.
         """
+        if self._db is None:
+            return
+
         now = datetime.now(timezone.utc).isoformat()
         metadatas = [
             {
                 "source":           source,
-                "task":             task[:500],   # truncate to stay under Chroma limits
+                "task":             task[:500],
+                "report":           text,           # full report stored here, retrieved on cache hit
                 "timestamp":        now,
                 "confidence_score": confidence_score,
                 "llm_used":         llm_used,
                 "doc_id":           str(uuid.uuid4()),
             }
-            for _ in texts
+            for text in texts
         ]
-        self._db.add_texts(texts=texts, metadatas=metadatas)
+        # Embed the task query (not the report) so query-to-query similarity scores correctly.
+        # page_content is just a placeholder; the report is retrieved from metadata.
+        self._db.add_texts(texts=[task[:500]] * len(texts), metadatas=metadatas)
 
     # ── Cache management ───────────────────────────────────
 
@@ -133,6 +188,9 @@ class VectorStore:
         Deletes all documents from the collection.
         Returns the count of deleted documents.
         """
+        if self._db is None:
+            return 0
+
         collection = self._db._collection
         all_ids = collection.get()["ids"]
         if all_ids:
@@ -141,6 +199,16 @@ class VectorStore:
 
     def collection_stats(self) -> dict:
         """Returns basic stats about the cached collection."""
+        if self._db is None:
+            return {
+                "total_docs": 0,
+                "oldest": None,
+                "newest": None,
+                "cache_enabled": False,
+                "embedding_provider": self._embedding_provider,
+                "reason": self._disabled_reason,
+            }
+
         collection = self._db._collection
         data = collection.get(include=["metadatas"])
         count = len(data["ids"])
@@ -149,7 +217,14 @@ class VectorStore:
         ]
         oldest = min(timestamps) if timestamps else None
         newest = max(timestamps) if timestamps else None
-        return {"total_docs": count, "oldest": oldest, "newest": newest}
+        return {
+            "total_docs": count,
+            "oldest": oldest,
+            "newest": newest,
+            "cache_enabled": True,
+            "embedding_provider": self._embedding_provider,
+            "reason": "",
+        }
 
     # ── Helpers ────────────────────────────────────────────
 

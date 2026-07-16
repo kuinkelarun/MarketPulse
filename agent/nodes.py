@@ -245,15 +245,28 @@ Respond ONLY with a valid JSON object — no preamble, no markdown fences:
 def synthesis_node(state: AgentState) -> dict:
     """
     Generates the final market intelligence report and caches it to ChromaDB.
+    On a cache hit, returns the stored report directly without calling the LLM.
     """
     tracer: Tracer = state["_tracer"]
     print("─── [4/4] SYNTHESISING FINAL REPORT ───")
+
+    if state.get("cache_hit") and state.get("retrieved_docs"):
+        cached_report = state["retrieved_docs"][0]
+        print("     → Returning cached report (no LLM call)")
+        tracer.finish(state)
+        return {"final_output": cached_report}
 
     with tracer.node_span("synthesis") as span:
         context_text = " ".join(state.get("retrieved_docs", []))[:12000]
 
         synthesis_prompt = f"""
-Based on the research context below, produce a comprehensive market intelligence report.
+Based EXCLUSIVELY on the research context below, produce a comprehensive market intelligence report.
+
+STRICT RULES:
+- Only use facts, figures, dates, and events that appear explicitly in the RESEARCH CONTEXT.
+- Do NOT supplement with your training knowledge, general market background, or inferred future events.
+- If a fact is not in the context, omit it — do not fill gaps from memory.
+- If the context is insufficient to populate a section, write "Insufficient data in sources." for that section.
 
 ORIGINAL QUERY: {state["task"]}
 
@@ -263,27 +276,27 @@ RESEARCH CONTEXT:
 Structure your report as follows:
 
 ## Executive Summary
-2–3 sentence overview of the most important finding.
+2–3 sentence overview of the most important finding from the sources.
 
 ## Key Developments (last 72 hours)
-Bullet-point breakdown of specific recent events, named entities, and data points.
+Bullet-point breakdown of specific recent events, named entities, and data points from the sources.
 
 ## Bull Catalysts
-What factors could drive positive price or sentiment movement?
+What factors from the sources could drive positive price or sentiment movement?
 
 ## Bear Risks & Structural Concerns
-What risks, disruptions, or uncertainties are present?
+What risks, disruptions, or uncertainties are present in the sources?
 
 ## Data Quality Note
 Briefly note: how many sources were consulted, whether any data came from cache, and confidence level.
 
-Be specific. Avoid vague language. Use named companies, figures, and dates where present in the context.
+Be specific. Avoid vague language. Use only named companies, figures, and dates present in the context.
 """
 
         resp = _llm.invoke(
             user=synthesis_prompt,
-            system="You are a senior market intelligence analyst producing institutional-grade research reports.",
-            max_tokens=2048,
+            system="You are a senior market intelligence analyst producing institutional-grade research reports. You only report what is supported by the provided source material. You never supplement with your own knowledge or make inferences beyond what the sources state.",
+            max_tokens=4096,
         )
         cost = CostCalculator.calculate(resp.model_used, resp.input_tokens, resp.output_tokens)
 
@@ -297,14 +310,16 @@ Be specific. Avoid vague language. Use named companies, figures, and dates where
             "critique_loops":  state.get("loop_count", 0),
         }
 
-        # Cache the synthesised report for future queries
-        _vstore.store(
-            texts=[resp.content],
-            source="agent_synthesis",
-            task=state["task"],
-            confidence_score=1.0,
-            llm_used=resp.model_used,
-        )
+        # Only cache if critique genuinely approved — forced approvals (loop ceiling)
+        # mean the data was stale; caching it would serve bad data on future hits.
+        if state.get("critique") == "APPROVED" and state.get("loop_count", 0) < MAX_CRITIQUE_LOOPS:
+            _vstore.store(
+                texts=[resp.content],
+                source="agent_synthesis",
+                task=state["task"],
+                confidence_score=1.0,
+                llm_used=resp.model_used,
+            )
 
     ti, to, tc = CostCalculator.accumulate(
         state.get("total_input_tokens", 0),

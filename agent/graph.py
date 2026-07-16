@@ -49,9 +49,8 @@ def route_after_cache(state: AgentState) -> Literal["tavily_search", "synthesis"
     The critique node will later decide if the cache data is truly stale.
     """
     if state.get("cache_hit") and state.get("cache_similarity_score", 0) >= 0.82:
-        print("     → Cache hit is strong — routing to synthesis (critique will verify freshness)")
-        # We still pass through critique to let it evaluate freshness
-        return "tavily_search"  # critique decides; cache docs are already in retrieved_docs
+        print("     → Cache hit is strong — skipping Tavily, routing directly to synthesis")
+        return "synthesis"
     return "tavily_search"
 
 
@@ -82,8 +81,15 @@ def build_graph() -> StateGraph:
 
     workflow.set_entry_point("check_cache")
 
-    # Cache → always go to Tavily (cached docs are already loaded into state)
-    workflow.add_edge("check_cache", "tavily_search")
+    # Cache → short-circuit to synthesis on a strong hit, otherwise Tavily
+    workflow.add_conditional_edges(
+        "check_cache",
+        route_after_cache,
+        {
+            "tavily_search": "tavily_search",
+            "synthesis":     "synthesis",
+        },
+    )
 
     # Tavily → always critique
     workflow.add_edge("tavily_search", "critique_results")

@@ -72,12 +72,14 @@ class LLMRouter:
 
         if self._provider == "anthropic":
             self._anthropic = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
-            self._openai = OpenAI(api_key=OPENAI_API_KEY)
+            if self._enable_fallback and OPENAI_API_KEY:
+                self._openai = OpenAI(api_key=OPENAI_API_KEY)
         elif self._provider == "openai":
             self._openai = OpenAI(api_key=OPENAI_API_KEY)
         elif self._provider == "bedrock":
             self._bedrock_runtime = boto3.client("bedrock-runtime", region_name=AWS_REGION)
-            self._openai = OpenAI(api_key=OPENAI_API_KEY)
+            if self._enable_fallback and OPENAI_API_KEY:
+                self._openai = OpenAI(api_key=OPENAI_API_KEY)
         elif self._provider == "azure_openai":
             self._azure_openai = AzureOpenAI(
                 api_key=AZURE_OPENAI_API_KEY,
@@ -116,6 +118,11 @@ class LLMRouter:
             except Exception as primary_err:
                 if not self._enable_fallback:
                     raise
+                if self._openai is None:
+                    raise RuntimeError(
+                        "Anthropic failed and OpenAI fallback is not available. "
+                        "Set OPENAI_API_KEY to enable fallback or disable ENABLE_FALLBACK."
+                    ) from primary_err
                 print(f"[LLMRouter] Anthropic failed ({primary_err}). Falling back to OpenAI.")
                 resp = self._call_openai(
                     system=system,
@@ -142,6 +149,11 @@ class LLMRouter:
             except Exception as primary_err:
                 if not self._enable_fallback:
                     raise
+                if self._openai is None:
+                    raise RuntimeError(
+                        "Bedrock failed and OpenAI fallback is not available. "
+                        "Set OPENAI_API_KEY to enable fallback or disable ENABLE_FALLBACK."
+                    ) from primary_err
                 print(f"[LLMRouter] Bedrock failed ({primary_err}). Falling back to OpenAI.")
                 resp = self._call_openai(
                     system=system,

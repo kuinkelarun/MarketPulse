@@ -70,6 +70,15 @@ Copy [.env.template](.env.template) to your local `.env` or export values into t
 
 ### 4. Choose one provider setup
 
+Embedding provider is configured independently from LLM provider:
+- `EMBEDDING_PROVIDER=auto` (default) keeps prior behavior: Azure embeddings when `LLM_PROVIDER=azure_openai`, otherwise OpenAI embeddings.
+- `EMBEDDING_PROVIDER=openai` always uses OpenAI embeddings.
+- `EMBEDDING_PROVIDER=azure_openai` always uses Azure OpenAI embeddings.
+
+Examples:
+- Anthropic LLM + Azure embeddings: `LLM_PROVIDER=anthropic` and `EMBEDDING_PROVIDER=azure_openai`
+- Anthropic LLM + OpenAI embeddings: `LLM_PROVIDER=anthropic` and `EMBEDDING_PROVIDER=openai`
+
 #### Bedrock-only setup
 
 Use this when you do not want an Anthropic API key.
@@ -78,6 +87,7 @@ Windows PowerShell:
 
 ```powershell
 $env:LLM_PROVIDER="bedrock"
+$env:EMBEDDING_PROVIDER="auto"
 $env:ENABLE_FALLBACK="false"
 $env:TAVILY_API_KEY="tvly-REPLACE_ME"
 $env:AWS_REGION="us-east-2"
@@ -92,6 +102,7 @@ macOS/Linux:
 
 ```bash
 export LLM_PROVIDER="bedrock"
+export EMBEDDING_PROVIDER="auto"
 export ENABLE_FALLBACK="false"
 export TAVILY_API_KEY="tvly-REPLACE_ME"
 export AWS_REGION="us-east-2"
@@ -110,6 +121,7 @@ Windows PowerShell:
 
 ```powershell
 $env:LLM_PROVIDER="openai"
+$env:EMBEDDING_PROVIDER="openai"
 $env:ENABLE_FALLBACK="false"
 $env:OPENAI_API_KEY="sk-REPLACE_ME"
 $env:TAVILY_API_KEY="tvly-REPLACE_ME"
@@ -119,6 +131,7 @@ macOS/Linux:
 
 ```bash
 export LLM_PROVIDER="openai"
+export EMBEDDING_PROVIDER="openai"
 export ENABLE_FALLBACK="false"
 export OPENAI_API_KEY="sk-REPLACE_ME"
 export TAVILY_API_KEY="tvly-REPLACE_ME"
@@ -132,6 +145,7 @@ Windows PowerShell:
 
 ```powershell
 $env:LLM_PROVIDER="anthropic"
+$env:EMBEDDING_PROVIDER="openai"
 $env:ENABLE_FALLBACK="true"
 $env:ANTHROPIC_API_KEY="sk-ant-REPLACE_ME"
 $env:OPENAI_API_KEY="sk-REPLACE_ME"
@@ -142,6 +156,7 @@ macOS/Linux:
 
 ```bash
 export LLM_PROVIDER="anthropic"
+export EMBEDDING_PROVIDER="openai"
 export ENABLE_FALLBACK="true"
 export ANTHROPIC_API_KEY="sk-ant-REPLACE_ME"
 export OPENAI_API_KEY="sk-REPLACE_ME"
@@ -160,6 +175,7 @@ Windows PowerShell:
 
 ```powershell
 $env:LLM_PROVIDER="azure_openai"
+$env:EMBEDDING_PROVIDER="azure_openai"
 $env:ENABLE_FALLBACK="false"
 $env:TAVILY_API_KEY="tvly-REPLACE_ME"
 $env:AZURE_OPENAI_API_KEY="REPLACE_ME"
@@ -173,6 +189,7 @@ macOS/Linux:
 
 ```bash
 export LLM_PROVIDER="azure_openai"
+export EMBEDDING_PROVIDER="azure_openai"
 export ENABLE_FALLBACK="false"
 export TAVILY_API_KEY="tvly-REPLACE_ME"
 export AZURE_OPENAI_API_KEY="REPLACE_ME"

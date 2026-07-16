@@ -718,8 +718,6 @@
 
     feedLog(`Query: ${task.slice(0, 80)}...`, 'node');
 
-    const es = new EventSource(`/analyze?task=${encodeURIComponent(task)}`, { withCredentials: false });
-
     // POST via fetch, then read as SSE
     fetch('/analyze', {
       method: 'POST',

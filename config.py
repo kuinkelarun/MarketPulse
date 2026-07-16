@@ -1,5 +1,29 @@
 import os
 from enum import Enum
+from pathlib import Path
+
+
+def _load_local_env_file() -> None:
+    """Load KEY=VALUE pairs from repository .env if present (without overriding real env vars)."""
+    env_path = Path(__file__).with_name(".env")
+    if not env_path.exists():
+        return
+
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+
+        if value.startswith(('"', "'")) and value.endswith(('"', "'")) and len(value) >= 2:
+            value = value[1:-1]
+
+        os.environ.setdefault(key, value)
+
+
+_load_local_env_file()
 
 # ──────────────────────────────────────────────
 # API Keys (set via environment variables)
@@ -22,7 +46,13 @@ LANGSMITH_ENDPOINT = os.getenv("LANGSMITH_ENDPOINT", "https://api.smith.langchai
 # ──────────────────────────────────────────────
 CLAUDE_MODEL    = "claude-sonnet-4-6"
 OPENAI_MODEL    = "gpt-5"
-EMBEDDING_MODEL = "text-embedding-3-small"
+
+# Embedding provider can be independent from LLM provider:
+#   auto (default), openai, azure_openai
+EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "auto").lower().strip()
+OPENAI_EMBEDDING_MODEL = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
+# Backward-compatible alias used by existing modules.
+EMBEDDING_MODEL = OPENAI_EMBEDDING_MODEL
 
 # AWS Bedrock settings
 AWS_REGION = os.getenv("AWS_REGION", "us-east-2")
@@ -102,3 +132,9 @@ TRACE_DB_PATH = os.getenv("TRACE_DB_PATH", "./traces/traces.db")
 # ──────────────────────────────────────────────
 API_HOST = os.getenv("API_HOST", "0.0.0.0")
 API_PORT = int(os.getenv("API_PORT", "8000"))
+
+# Analyze stream timeout settings
+# - ANALYZE_STREAM_IDLE_TIMEOUT_SEC: heartbeat interval while waiting for worker output
+# - ANALYZE_TOTAL_TIMEOUT_SEC: hard cap for a single /analyze request
+ANALYZE_STREAM_IDLE_TIMEOUT_SEC = int(os.getenv("ANALYZE_STREAM_IDLE_TIMEOUT_SEC", "15"))
+ANALYZE_TOTAL_TIMEOUT_SEC = int(os.getenv("ANALYZE_TOTAL_TIMEOUT_SEC", "900"))

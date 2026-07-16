@@ -34,3 +34,6 @@ class AgentState(TypedDict):
 
     # ── Output ────────────────────────────────────────────
     final_output: str                # Synthesised market intelligence report
+
+    # ── Internal ──────────────────────────────────────────
+    _tracer: Any                     # Tracer instance injected by graph.py

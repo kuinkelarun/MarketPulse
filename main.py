@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import AsyncGenerator
 
 from fastapi import FastAPI, HTTPException
@@ -26,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from agent.graph import run_agent
+from config import ANALYZE_STREAM_IDLE_TIMEOUT_SEC, ANALYZE_TOTAL_TIMEOUT_SEC
 from db.vector_store import VectorStore
 from tracing.tracer import fetch_node_traces, fetch_run_summaries
 from watchlist.manager import WatchlistManager
@@ -95,9 +97,11 @@ async def analyze(req: AnalyzeRequest):
             # Patch node functions to emit SSE events during execution
             # We use a queue to bridge sync agent → async SSE stream
             queue: asyncio.Queue = asyncio.Queue()
+            stream_started = time.monotonic()
 
             def _run():
                 import sys, io
+                result = None
                 # Capture print output and route to queue
                 class SSECapture(io.StringIO):
                     def write(self, msg):
@@ -112,9 +116,12 @@ async def analyze(req: AnalyzeRequest):
                 sys.stdout = SSECapture()
                 try:
                     result = run_agent(req.task)
+                except Exception as e:
+                    asyncio.run_coroutine_threadsafe(queue.put({"type": "error", "message": str(e)}), loop)
                 finally:
                     sys.stdout = old_stdout
-                    asyncio.run_coroutine_threadsafe(queue.put({"type": "done", "result": result}), loop)
+                    if result is not None:
+                        asyncio.run_coroutine_threadsafe(queue.put({"type": "done", "result": result}), loop)
 
             import concurrent.futures
             executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
@@ -123,14 +130,32 @@ async def analyze(req: AnalyzeRequest):
             # Stream log messages from the queue until done
             while True:
                 try:
-                    item = await asyncio.wait_for(queue.get(), timeout=120)
+                    item = await asyncio.wait_for(queue.get(), timeout=ANALYZE_STREAM_IDLE_TIMEOUT_SEC)
                 except asyncio.TimeoutError:
-                    yield sse_event("error", {"message": "Agent timed out."})
-                    break
+                    elapsed = int(time.monotonic() - stream_started)
+                    if elapsed >= ANALYZE_TOTAL_TIMEOUT_SEC:
+                        yield sse_event("error", {
+                            "message": (
+                                f"Agent timed out after {ANALYZE_TOTAL_TIMEOUT_SEC}s. "
+                                "Try a narrower query or increase ANALYZE_TOTAL_TIMEOUT_SEC."
+                            )
+                        })
+                        break
+
+                    yield sse_event("status", {
+                        "node": "heartbeat",
+                        "message": f"Still running... {elapsed}s elapsed",
+                    })
+                    await asyncio.sleep(0)
+                    continue
 
                 if item["type"] == "log":
                     yield sse_event("log", {"message": item["message"]})
                     await asyncio.sleep(0)
+
+                elif item["type"] == "error":
+                    yield sse_event("error", {"message": item["message"]})
+                    break
 
                 elif item["type"] == "done":
                     result = item["result"]
@@ -211,7 +236,7 @@ def remove_from_watchlist(ticker: str):
 
 @app.get("/", response_class=HTMLResponse)
 def root():
-    with open("frontend/index.html", "r") as f:
+    with open("frontend/index.html", "r", encoding="utf-8") as f:
         return f.read()
 
 
