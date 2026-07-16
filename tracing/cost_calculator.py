@@ -8,19 +8,30 @@ class CostCalculator:
     """
 
     @staticmethod
+    def _normalize_model(model: str) -> str:
+        """Normalise model name for PRICING table lookup.
+
+        azure_openai deployments are stored as 'azure_openai:<deployment>'
+        but the PRICING table key is simply 'azure_openai'.
+        """
+        if model.startswith("azure_openai:"):
+            return "azure_openai"
+        return model
+
+    @staticmethod
     def calculate(model: str, input_tokens: int, output_tokens: int) -> float:
         """
         Returns estimated cost in USD for a single LLM call.
 
         Args:
-            model:         Model identifier matching a key in config.PRICING
+            model:         Model identifier (or azure_openai:<deployment>)
             input_tokens:  Number of prompt/input tokens consumed
             output_tokens: Number of completion/output tokens generated
 
         Returns:
             Cost in USD (float, rounded to 6 decimal places)
         """
-        pricing = PRICING.get(model)
+        pricing = PRICING.get(CostCalculator._normalize_model(model))
         if not pricing:
             # Unknown model — return 0 rather than crashing
             return 0.0

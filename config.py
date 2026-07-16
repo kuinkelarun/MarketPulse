@@ -9,6 +9,10 @@ OPENAI_API_KEY    = os.getenv("OPENAI_API_KEY", "")
 TAVILY_API_KEY    = os.getenv("TAVILY_API_KEY", "")
 LANGSMITH_API_KEY = os.getenv("LANGSMITH_API_KEY", "")
 
+# LLM provider selection: "anthropic", "openai", "bedrock", or "azure_openai"
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "bedrock").lower().strip()
+ENABLE_FALLBACK = os.getenv("ENABLE_FALLBACK", "false").lower().strip() in {"1", "true", "yes", "on"}
+
 # LangSmith project config
 LANGSMITH_PROJECT  = os.getenv("LANGSMITH_PROJECT", "market-intelligence-agent")
 LANGSMITH_ENDPOINT = os.getenv("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com")
@@ -17,8 +21,20 @@ LANGSMITH_ENDPOINT = os.getenv("LANGSMITH_ENDPOINT", "https://api.smith.langchai
 # LLM Model Names
 # ──────────────────────────────────────────────
 CLAUDE_MODEL    = "claude-sonnet-4-6"
-OPENAI_MODEL    = "gpt-4o-mini"
+OPENAI_MODEL    = "gpt-5"
 EMBEDDING_MODEL = "text-embedding-3-small"
+
+# AWS Bedrock settings
+AWS_REGION = os.getenv("AWS_REGION", "us-east-2")
+BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "anthropic.claude-3-5-sonnet-20240620-v1:0")
+BEDROCK_ANTHROPIC_VERSION = os.getenv("BEDROCK_ANTHROPIC_VERSION", "bedrock-2023-05-31")
+
+# Azure OpenAI settings
+AZURE_OPENAI_API_KEY        = os.getenv("AZURE_OPENAI_API_KEY", "")
+AZURE_OPENAI_ENDPOINT       = os.getenv("AZURE_OPENAI_ENDPOINT", "")          # e.g. https://YOUR_RESOURCE.openai.azure.com/
+AZURE_OPENAI_API_VERSION    = os.getenv("AZURE_OPENAI_API_VERSION", "2024-02-01")
+AZURE_OPENAI_DEPLOYMENT     = os.getenv("AZURE_OPENAI_DEPLOYMENT", "")         # chat model deployment name
+AZURE_OPENAI_EMBEDDING_DEPLOYMENT = os.getenv("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", "")  # embedding deployment name
 
 # ──────────────────────────────────────────────
 # Token Cost Table (USD per 1M tokens)
@@ -36,6 +52,19 @@ PRICING: dict[str, dict[str, float]] = {
     "text-embedding-3-small": {
         "input":  0.02,
         "output": 0.00,
+    },
+    "anthropic.claude-3-5-sonnet-20240620-v1:0": {
+        "input":  3.00,
+        "output": 15.00,
+    },
+    "anthropic.claude-3-sonnet-20240229-v1:0": {
+        "input":  3.00,
+        "output": 15.00,
+    },
+    # Azure OpenAI — keyed by deployment name; update to match your deployment
+    "azure_openai": {
+        "input":  2.50,   # gpt-4o pricing; adjust if your deployment uses a different model
+        "output": 10.00,
     },
 }
 

@@ -14,14 +14,19 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from langchain_community.vectorstores import Chroma
-from langchain_openai import OpenAIEmbeddings
+from langchain_openai import AzureOpenAIEmbeddings, OpenAIEmbeddings
 
 from config import (
+    AZURE_OPENAI_API_KEY,
+    AZURE_OPENAI_API_VERSION,
+    AZURE_OPENAI_EMBEDDING_DEPLOYMENT,
+    AZURE_OPENAI_ENDPOINT,
     CACHE_MAX_AGE_HOURS,
     CACHE_SIMILARITY_THRESHOLD,
     CHROMA_COLLECTION,
     CHROMA_PERSIST_DIR,
     EMBEDDING_MODEL,
+    LLM_PROVIDER,
     OPENAI_API_KEY,
 )
 
@@ -37,10 +42,18 @@ class VectorStore:
     """
 
     def __init__(self) -> None:
-        self._embeddings = OpenAIEmbeddings(
-            model=EMBEDDING_MODEL,
-            openai_api_key=OPENAI_API_KEY,
-        )
+        if LLM_PROVIDER == "azure_openai":
+            self._embeddings = AzureOpenAIEmbeddings(
+                azure_deployment=AZURE_OPENAI_EMBEDDING_DEPLOYMENT,
+                azure_endpoint=AZURE_OPENAI_ENDPOINT,
+                api_key=AZURE_OPENAI_API_KEY,
+                api_version=AZURE_OPENAI_API_VERSION,
+            )
+        else:
+            self._embeddings = OpenAIEmbeddings(
+                model=EMBEDDING_MODEL,
+                openai_api_key=OPENAI_API_KEY,
+            )
         self._db = Chroma(
             collection_name=CHROMA_COLLECTION,
             embedding_function=self._embeddings,
